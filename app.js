@@ -49,19 +49,16 @@ const S = { user: null, pharmacy: 'صيدلية هيدروجين', meta: null, o
 const isAdmin = () => S.user && (S.user.role === 'owner' || S.user.role === 'admin');
 
 // ───────── API ─────────
+// بدون سيرفر: كل الطلبات تروح لـ LocalAPI (local-api.js) اللي يحفظ البيانات بالمتصفح
 async function api(path, opts = {}) {
-  const o = { method: opts.method || 'GET', headers: { 'X-H2': '1' }, credentials: 'same-origin' };
-  if (opts.body !== undefined) {
-    if (opts.raw) { o.body = opts.body; o.headers['Content-Type'] = 'application/octet-stream'; }
-    else { o.body = JSON.stringify(opts.body); o.headers['Content-Type'] = 'application/json'; }
+  const body = opts.body === undefined ? undefined : opts.raw ? opts.body : JSON.parse(JSON.stringify(opts.body));
+  try { return await LocalAPI.request(opts.method || 'GET', path, body); }
+  catch (err) {
+    if (err.status === 401 && !opts.noAuthRedirect) { S.user = null; renderAuth(); }
+    const e = new Error(err.data?.error || err.message || 'حدث خطأ'); e.status = err.status; e.data = err.data || {}; throw e;
   }
-  const r = await fetch('/api' + path, o);
-  let data = {};
-  try { data = await r.json(); } catch { }
-  if (r.status === 401 && !opts.noAuthRedirect) { S.user = null; renderAuth(); throw new Error(data.error || 'يرجى تسجيل الدخول'); }
-  if (!r.ok) { const e = new Error(data.error || 'حدث خطأ'); e.status = r.status; e.data = data; throw e; }
-  return data;
 }
+const download = path => api(path).catch(fail);
 function toast(msg, type = '') {
   const t = document.createElement('div'); t.className = 'toast ' + type; t.textContent = msg;
   $('#toasts').appendChild(t); setTimeout(() => t.remove(), 3500);
@@ -81,7 +78,7 @@ async function boot() {
 }
 function renderAuth(setup = false) {
   $('#app').innerHTML = `<div class="auth"><form class="auth-card" id="authForm" autocomplete="on">
-    <img class="logo" src="/logo-full.png" alt="Hydrogen Pharmacy">
+    <img class="logo" src="logo-full.png" alt="Hydrogen Pharmacy">
     <h1>${setup ? 'إعداد النظام لأول مرة' : 'تسجيل الدخول'}</h1>
     <p class="sub">${setup ? 'أنشئ حساب الأدمن الرئيسي — له صلاحية كاملة على النظام' : 'نظام إدارة عملاء ' + esc(S.pharmacy)}</p>
     <div id="authErr"></div>
@@ -104,7 +101,7 @@ function renderAuth(setup = false) {
     } catch (err) { $('#authErr').innerHTML = `<div class="err-box">${esc(err.message)}</div>`; btn.disabled = false; }
   };
 }
-async function logout() { await api('/logout', { method: 'POST' }).catch(() => { }); S.user = null; location.hash = ''; renderAuth(); }
+async function logout() { await api('/logout', { method: 'POST' }).catch(() => { }); S.user = null; window.onhashchange = null; location.hash = ''; renderAuth(); }
 
 // ───────── Shell ─────────
 const ROUTES = {
@@ -120,7 +117,7 @@ async function startApp() {
   S.meta = await api('/meta');
   $('#app').innerHTML = `<div class="shell">
     <aside class="side">
-      <div class="brand"><img src="/logo-mark.png" alt=""><div><b>${esc(S.pharmacy)}</b><small>نظام إدارة العملاء</small></div></div>
+      <div class="brand"><img src="logo-mark.png" alt=""><div><b>${esc(S.pharmacy)}</b><small>نظام إدارة العملاء</small></div></div>
       <nav class="nav" id="nav"></nav>
       <div class="me"><div class="avatar">${esc(S.user.full_name.trim()[0] || '?')}</div>
         <div><b>${esc(S.user.full_name)}</b><small>${ROLE[S.user.role]}</small></div>
@@ -140,6 +137,7 @@ async function refreshOpenCount() {
 }
 const curRoute = () => { const k = location.hash.replace(/^#\/?/, '').split('?')[0]; return ROUTES[k] && (!ROUTES[k].admin || isAdmin()) ? k : 'dashboard'; };
 function route() {
+  if (!$('#nav')) return;
   const k = curRoute(); renderNav(k);
   const r = ROUTES[k];
   $('#main').innerHTML = `<div class="top"><h2>${r.t}</h2><div class="sp"></div>
@@ -271,9 +269,9 @@ function exportData(format) {
       الرقم بالصيغة الدولية <span class="ltr">9647XXXXXXXXX</span>، والأعمدة بأسماء ميتا الرسمية (phone, fn, ln, gen, st, country).</div>
       <label class="toggle on" id="m-names" style="margin-bottom:10px">${ic.check.replace('<svg', '<svg width="16" height="16"')} تضمين الأسماء (يرفع نسبة المطابقة)</label>
       <p class="small muted">⚠️ لا تفتح الملف بالإكسل وتحفظه قبل الرفع — الإكسل يخرّب الأرقام الطويلة. ارفعه مباشرة على Meta Ads Manager ← Audiences ← Custom Audience ← Customer list.</p>`,
-      [{ t: 'تنزيل الملف', cls: 'blue', fn: close => { const n = $('#m-names').classList.contains('on'); location.href = '/api/export?' + qs({ format: 'meta', names: n ? '1' : '0' }); close(); } }],
+      [{ t: 'تنزيل الملف', cls: 'blue', fn: close => { const n = $('#m-names').classList.contains('on'); download('/export?' + qs({ format: 'meta', names: n ? '1' : '0' })); close(); } }],
       box => { const t = $('#m-names', box); t.onclick = () => t.classList.toggle('on'); });
-  } else location.href = '/api/export?' + qs({ format: 'xlsx' });
+  } else download('/export?' + qs({ format: 'xlsx' }));
 }
 
 // ───────── Customer form ─────────
@@ -442,7 +440,7 @@ function viewImport(el) {
     <div class="drop" id="drop">${ic.upload}<b>اسحب ملف الإكسل أو CSV هنا</b><span class="muted">أو اضغط لاختيار ملف — xlsx أو csv، لغاية 50,000 عميل</span>
       <input type="file" id="file" accept=".xlsx,.csv,.txt" hidden></div>
     <div style="display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap">
-      <a class="btn sm" href="/api/import/template">${ic.file} تنزيل نموذج جاهز</a>
+      <button class="btn sm" type="button" onclick="download('/import/template')">${ic.file} تنزيل نموذج جاهز</button>
       <span class="small muted">الأرقام تُقبل بأي صيغة (07.. أو 964.. أو +964..) وبالأرقام العربية. الأرقام المكررة تُكشف تلقائياً.</span></div>
   </div></div>`;
   const drop = $('#drop'), inp = $('#file');
@@ -594,14 +592,19 @@ function viewSettings(el) {
     ${S.user.role === 'owner' ? `<div class="card"><div class="card-h"><h3>إعدادات النظام</h3><span class="badge b-owner">للأدمن الرئيسي</span></div><div class="card-b">
       <form id="st"><label class="f"><span>اسم الصيدلية</span><input class="in" name="pharmacy_name" value="${esc(S.pharmacy)}"></label><button class="btn">حفظ</button></form>
       <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
-      <b>النسخ الاحتياطي</b><p class="small muted">نزّل نسخة كاملة من قاعدة البيانات (العملاء، الطلبات، المستخدمين، السجل). يُنصح بنسخة أسبوعية تحفظها خارج الجهاز.</p>
-      <a class="btn" href="/api/backup">${ic.download} تنزيل نسخة احتياطية</a></div></div>` : ''}</div>`;
+      <b>النسخ الاحتياطي</b><p class="small muted">البيانات محفوظة داخل هذا المتصفح على هذا الجهاز فقط. نزّل نسخة كاملة (العملاء، الطلبات، المستخدمين، السجل) بشكل دوري، وتكدر تستعيدها على أي جهاز ثاني.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="button" onclick="download('/backup')">${ic.download} تنزيل نسخة احتياطية</button>
+      <button class="btn" type="button" id="restore-btn">${ic.upload} استعادة نسخة احتياطية</button><input type="file" id="restore-file" accept=".json" hidden></div></div></div>` : ''}</div>`;
   $('#pw').onsubmit = async e => {
     e.preventDefault(); const fd = Object.fromEntries(new FormData(e.target));
     try { if (fd.password !== fd.password2) throw new Error('كلمتا المرور غير متطابقتين');
       await api('/me/password', { method: 'POST', body: fd }); toast('تم تغيير كلمة المرور', 'ok'); e.target.reset(); $('#pw-err').innerHTML = ''; }
     catch (err) { $('#pw-err').innerHTML = `<div class="err-box">${esc(err.message)}</div>`; }
   };
+  const rb = $('#restore-btn'), rf = $('#restore-file');
+  if (rb) { rb.onclick = () => rf.click();
+    rf.onchange = () => rf.files[0] && confirmBox('استعادة النسخة الاحتياطية؟ راح تنمسح كل البيانات الحالية بهذا المتصفح وتنحط بدالها بيانات النسخة.', async () => {
+      try { await api('/restore', { method: 'POST', body: rf.files[0], raw: true }); toast('تمت الاستعادة. سجّل دخول من جديد', 'ok'); S.user = null; boot(); } catch (err) { fail(err); } }); }
   const st = $('#st');
   if (st) st.onsubmit = async e => { e.preventDefault(); try { await api('/settings', { method: 'PUT', body: Object.fromEntries(new FormData(st)) }); S.pharmacy = st.pharmacy_name.value; toast('تم الحفظ', 'ok'); startApp(); } catch (err) { fail(err); } };
 }

@@ -1,4 +1,5 @@
 'use strict';
+(() => {
 // المحافظات العراقية + أسماء بديلة (مدن رئيسية/لهجات) لمطابقة ملفات الاستيراد
 const GOVERNORATES = [
   { key: 'baghdad',      ar: 'بغداد',        en: 'baghdad',      alias: ['بغداد', 'baghdad', 'bagdad', 'الكرخ', 'الرصافة', 'كرخ', 'رصافة'] },
@@ -64,4 +65,5 @@ function normalizePhone(v) {
 const formatPhone = p => p ? `0${p.slice(3, 6)} ${p.slice(6, 9)} ${p.slice(9)}` : '';
 const localPhone = p => p ? '0' + p.slice(3) : '';
 
-module.exports = { GOVERNORATES, GOV_BY_KEY, matchGovernorate, matchGender, normalizePhone, formatPhone, localPhone, toLatinDigits, normAr };
+globalThis.IQ = { GOVERNORATES, GOV_BY_KEY, matchGovernorate, matchGender, normalizePhone, formatPhone, localPhone, toLatinDigits, normAr };
+})();
