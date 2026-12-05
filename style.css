@@ -6,7 +6,7 @@
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
-body{font-family:"IBM Plex Sans Arabic",Tahoma,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);font-size:14.5px;line-height:1.55}
+body{font-family:"Cairo",Tahoma,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);font-size:14.5px;line-height:1.55}
 button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--blue);text-decoration:none}
 .boot{display:grid;place-items:center;height:100vh}.boot img{width:110px;opacity:.6;animation:pulse 1.2s infinite alternate}
